@@ -4,7 +4,7 @@ import DonationButton from "src/settings/donationButton";
 import YamlFrontMatterProcessor from "src/note/yamlFrontMatterProcessor";
 import ProgressBarModal from "src/modals/progressBarModal";
 import ResetOverridesModal from "src/modals/resetOverridesModal";
-import { normalizePaneThresholdPercent, MIN_PANE_THRESHOLD_PERCENT, MAX_PANE_THRESHOLD_PERCENT } from "src/utility/responsiveWidth";
+import { normalizePaneThresholdPercent, normalizePaneThresholdPx, MIN_PANE_THRESHOLD_PERCENT, MAX_PANE_THRESHOLD_PERCENT, MIN_PANE_THRESHOLD_PX, MAX_PANE_THRESHOLD_PX } from "src/utility/responsiveWidth";
 import { validateWidth } from "src/utility/utilities";
 import { PLUGIN_NAME } from "src/utility/constants";
 import { t, setLocaleOverride, SUPPORTED_LOCALES } from "src/i18n/i18n";
@@ -323,24 +323,38 @@ export default class CustomNoteWidthSettingTab extends PluginSettingTab
 
 		if (responsive)
 		{
+			const thresholdUnit = settingsManager.settings.responsiveThresholdUnit;
+			const inPercent = thresholdUnit === "%";
+			const thresholdKey = inPercent ? "responsiveThresholdPercent" : "responsiveThresholdPx";
+			const thresholdMin = inPercent ? MIN_PANE_THRESHOLD_PERCENT : MIN_PANE_THRESHOLD_PX;
+			const thresholdMax = inPercent ? MAX_PANE_THRESHOLD_PERCENT : MAX_PANE_THRESHOLD_PX;
+			const normalizeThreshold = inPercent ? normalizePaneThresholdPercent : normalizePaneThresholdPx;
 			new Setting(containerEl)
 				.setName(t("settings.responsive_breakpoint.name"))
-				.setDesc(t("settings.responsive_breakpoint.desc", { min: MIN_PANE_THRESHOLD_PERCENT, max: MAX_PANE_THRESHOLD_PERCENT }))
+				.setDesc(t(inPercent ? "settings.responsive_breakpoint.percent_desc" : "settings.responsive_breakpoint.px_desc", { min: thresholdMin, max: thresholdMax }))
 				.addText((text) =>
 				{
 					text.inputEl.type = "number";
-					text.inputEl.min = String(MIN_PANE_THRESHOLD_PERCENT);
-					text.inputEl.max = String(MAX_PANE_THRESHOLD_PERCENT);
-					text.setValue(String(settingsManager.settings.responsiveThresholdPercent));
+					text.inputEl.min = String(thresholdMin);
+					text.inputEl.max = String(thresholdMax);
+					text.setValue(String(settingsManager.settings[thresholdKey]));
 					text.inputEl.addEventListener("change", () =>
 					{
 						const number = text.inputEl.valueAsNumber;
-						const breakpoint = Number.isFinite(number)
-							? normalizePaneThresholdPercent(number)
-							: settingsManager.settings.responsiveThresholdPercent;
+						const breakpoint = Number.isFinite(number) ? normalizeThreshold(number) : settingsManager.settings[thresholdKey];
 						text.setValue(String(breakpoint));
-						void settingsManager.saveSettings({ ...settingsManager.settings, responsiveThresholdPercent: breakpoint })
+						void settingsManager.saveSettings({ ...settingsManager.settings, [thresholdKey]: breakpoint })
 							.then(() => this.plugin.noteWidthManager.refreshPaneWidths());
+					});
+				})
+				.addDropdown((dropdown) =>
+				{
+					for (const unit of ["px", "%"]) dropdown.addOption(unit, unit);
+					dropdown.setValue(thresholdUnit).onChange(async (value) =>
+					{
+						await settingsManager.saveSettings({ ...settingsManager.settings, responsiveThresholdUnit: value === "%" ? "%" : "px" });
+						this.redrawKeepingScroll();
+						this.plugin.noteWidthManager.refreshPaneWidths();
 					});
 				});
 

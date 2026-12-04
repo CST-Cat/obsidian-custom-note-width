@@ -1,3 +1,25 @@
+export type PaneThresholdUnit = "px" | "%";
+
+export const DEFAULT_PANE_THRESHOLD_PX = 900;
+export const MIN_PANE_THRESHOLD_PX = 100;
+export const MAX_PANE_THRESHOLD_PX = 8000;
+const PANE_THRESHOLD_BUFFER_PX = 8;
+
+export function normalizePaneThresholdPx(value: unknown): number
+{
+	if (typeof value !== "number" || !Number.isFinite(value)) return DEFAULT_PANE_THRESHOLD_PX;
+	return Math.min(MAX_PANE_THRESHOLD_PX, Math.max(MIN_PANE_THRESHOLD_PX, Math.round(value)));
+}
+
+/** Use the CSS width of the pane, with a small buffer to prevent oscillation. */
+export function isNarrowPanePx(width: number, threshold: number, previous?: boolean): boolean
+{
+	if (width <= 0) return previous ?? false;
+	const boundary = previous === undefined ? threshold
+		: threshold + (previous ? PANE_THRESHOLD_BUFFER_PX : -PANE_THRESHOLD_BUFFER_PX);
+	return width < boundary;
+}
+
 /** The breakpoint is a percentage of the display's available width. */
 export const DEFAULT_PANE_THRESHOLD_PERCENT = 60;
 export const MIN_PANE_THRESHOLD_PERCENT = 1;

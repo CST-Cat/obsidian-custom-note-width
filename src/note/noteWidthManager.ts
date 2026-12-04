@@ -4,7 +4,7 @@ import ProgressBarModal from "src/modals/progressBarModal";
 import { t } from "src/i18n/i18n";
 import { WidthValue, WidthSource, parseWidthValue, widthValueToCss, formatWidthForYaml } from "src/utility/config";
 import { getActiveEditorDiv, getActiveMarkdownView, getEditorDivForView, pixelsDiffer, validateWidthValue } from "src/utility/utilities";
-import { getDisplayWidth, isNarrowPane } from "src/utility/responsiveWidth";
+import { getDisplayWidth, isNarrowPane, isNarrowPanePx } from "src/utility/responsiveWidth";
 import { ApplyAbortReason } from "src/diagnostics/diagnosticsLog";
 
 /** Editor view elements the plugin writes `--file-line-width` onto, per leaf. */
@@ -41,6 +41,7 @@ export default class NoteWidthManager
 	private consistencyRaf: number = 0;
 	private paneObservers = new Map<WorkspaceLeaf, { element: HTMLElement; observer: ResizeObserver }>();
 	private destroyed = false;
+	private panePixelBands?: WeakMap<HTMLElement, { threshold: number; narrow: boolean }>;
 	private paneRefreshRaf: number | undefined;
 
 	/**
@@ -148,8 +149,19 @@ export default class NoteWidthManager
 
 	private isNarrow(pane?: HTMLElement): boolean
 	{
-		const { enableResponsiveWidth, responsiveThresholdPercent } = this.plugin.settingsManager.settings;
-		return enableResponsiveWidth && !!pane && isNarrowPane(pane.clientWidth, getDisplayWidth(pane), responsiveThresholdPercent);
+		const settings = this.plugin.settingsManager.settings;
+		if (!settings.enableResponsiveWidth || !pane) return false;
+		const width = pane.clientWidth;
+		if (settings.responsiveThresholdUnit === "%")
+		{
+			this.panePixelBands?.delete(pane);
+			return isNarrowPane(width, getDisplayWidth(pane), settings.responsiveThresholdPercent);
+		}
+		const threshold = settings.responsiveThresholdPx;
+		const last = this.panePixelBands?.get(pane);
+		const narrow = isNarrowPanePx(width, threshold, last?.threshold === threshold ? last.narrow : undefined);
+		if (width > 0) (this.panePixelBands ??= new WeakMap()).set(pane, { threshold, narrow });
+		return narrow;
 	}
 
 	/** Coalesce workspace resize events so all panes refresh at most once per frame. */
@@ -170,7 +182,12 @@ export default class NoteWidthManager
 	public refreshPaneWidths(): void
 	{
 		if (this.destroyed) return;
-		if (!this.plugin.settingsManager.settings.enableResponsiveWidth)
+		const settings = this.plugin.settingsManager.settings;
+		if (!settings.enableResponsiveWidth || settings.responsiveThresholdUnit === "%")
+		{
+			this.panePixelBands = undefined;
+		}
+		if (!settings.enableResponsiveWidth)
 		{
 			const hadObservers = this.paneObservers.size > 0;
 			for (const { observer } of this.paneObservers.values()) observer.disconnect();
@@ -200,13 +217,13 @@ export default class NoteWidthManager
 			if (this.plugin.settingsManager.settings.enableResponsiveWidth && !this.paneObservers.has(leaf))
 			{
 				let width = element.clientWidth;
-				let displayWidth = getDisplayWidth(element);
+				let displayWidth = settings.responsiveThresholdUnit === "%" ? getDisplayWidth(element) : 0;
 				const PaneResizeObserver = element.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
 				const observer = new PaneResizeObserver(() =>
 				{
 					if (this.paneObservers.get(leaf)?.observer !== observer) return;
 					const nextWidth = element.clientWidth;
-					const nextDisplayWidth = getDisplayWidth(element);
+					const nextDisplayWidth = this.plugin.settingsManager.settings.responsiveThresholdUnit === "%" ? getDisplayWidth(element) : 0;
 					if (nextWidth === width && nextDisplayWidth === displayWidth) return;
 					width = nextWidth;
 					displayWidth = nextDisplayWidth;

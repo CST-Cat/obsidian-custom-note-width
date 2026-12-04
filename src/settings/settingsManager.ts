@@ -14,7 +14,7 @@ import {
 	VALID_UNITS,
 } from "src/utility/config";
 import { setLocaleOverride } from "src/i18n/i18n";
-import { DEFAULT_PANE_THRESHOLD_PERCENT, normalizePaneThresholdPercent } from "src/utility/responsiveWidth";
+import { DEFAULT_PANE_THRESHOLD_PERCENT, DEFAULT_PANE_THRESHOLD_PX, normalizePaneThresholdPercent, normalizePaneThresholdPx, PaneThresholdUnit } from "src/utility/responsiveWidth";
 
 /**
  * Legacy keys carried by settings files from older plugin versions. Kept
@@ -49,6 +49,8 @@ export interface CustomNoteWidthSettings
 	defaultWidth: number;
 	defaultWidthUnit: WidthUnit;
 	enableResponsiveWidth: boolean;
+	responsiveThresholdUnit: PaneThresholdUnit;
+	responsiveThresholdPx: number;
 	responsiveThresholdPercent: number;
 	narrowWidth: number;
 	narrowWidthUnit: WidthUnit;
@@ -86,6 +88,8 @@ export default class SettingsManager
 		defaultWidth: 50,
 		defaultWidthUnit: '%',
 		enableResponsiveWidth: false,
+		responsiveThresholdUnit: "px",
+		responsiveThresholdPx: DEFAULT_PANE_THRESHOLD_PX,
 		responsiveThresholdPercent: DEFAULT_PANE_THRESHOLD_PERCENT,
 		narrowWidth: 95,
 		narrowWidthUnit: '%',
@@ -434,6 +438,12 @@ export default class SettingsManager
 		this.settings = Object.assign({}, this.DEFAULT_SETTINGS, loaded);
 
 		this.settings.enableResponsiveWidth = loaded.enableResponsiveWidth === true;
+		// The previous test build stored a percent but had no unit setting.
+		const hadPercentThreshold = typeof loaded.responsiveThresholdPercent === "number"
+			&& Number.isFinite(loaded.responsiveThresholdPercent);
+		this.settings.responsiveThresholdUnit = loaded.responsiveThresholdUnit === "%" || loaded.responsiveThresholdUnit === "px"
+			? loaded.responsiveThresholdUnit : (hadPercentThreshold ? "%" : "px");
+		this.settings.responsiveThresholdPx = normalizePaneThresholdPx(loaded.responsiveThresholdPx);
 		this.settings.responsiveThresholdPercent = normalizePaneThresholdPercent(loaded.responsiveThresholdPercent);
 		if (!VALID_UNITS.includes(this.settings.narrowWidthUnit))
 		{

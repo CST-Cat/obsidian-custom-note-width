@@ -158,7 +158,7 @@ function fixture(data = {}) {
 }
 
 test('the same note uses independent defaults in a wide and a narrow split', async () => {
-    const f = fixture({ enableResponsiveWidth: true, defaultWidth: 70 });
+    const f = fixture({ enableResponsiveWidth: true, defaultWidth: 70, responsiveThresholdPx: 780 });
     const manager = await f.init();
     manager.refreshPaneWidths();
     assert.equal(f.narrow.width, '570.5px');
@@ -231,6 +231,8 @@ test('upgrades keep the old default until enabled and normalize invalid persiste
     const f = fixture({ defaultWidth: 70, narrowWidthUnit: 'em', narrowWidth: null });
     const manager = await f.init();
     assert.equal(f.settings.settings.enableResponsiveWidth, false);
+    assert.equal(f.settings.settings.responsiveThresholdUnit, 'px');
+    assert.equal(f.settings.settings.responsiveThresholdPx, 900);
     assert.equal(f.settings.settings.responsiveThresholdPercent, 60);
     assert.equal(f.settings.settings.narrowWidth, 95);
     assert.equal(f.settings.settings.narrowWidthUnit, '%');
@@ -239,12 +241,13 @@ test('upgrades keep the old default until enabled and normalize invalid persiste
     assert.equal(f.observed.size, 0);
 });
 
-test('shrinking a window with one pane switches its default even though it still fills the window', async () => {
+test('a saved percent breakpoint still switches a single pane when its window shrinks', async () => {
     const f = fixture({ enableResponsiveWidth: true, responsiveThresholdPercent: 60, defaultWidth: 70 });
     f.leaves.shift();
     f.focus(f.wide);
     f.window.innerWidth = 1000;
     const manager = await f.init();
+    assert.equal(f.settings.settings.responsiveThresholdUnit, '%');
     manager.refreshPaneWidths();
     assert.equal(f.ui.value, 70); // 1000 / 1300 is wide
     f.window.innerWidth = 780;
@@ -258,36 +261,67 @@ test('shrinking a window with one pane switches its default even though it still
     assert.equal(f.ui.value, 70);
 });
 
-test('a pop-out is classified using its own display, not the main window’s display', async () => {
+test('px uses the same pane width in main and pop-out windows, while % uses the display', async () => {
     const f = fixture({ enableResponsiveWidth: true, defaultWidth: 70 });
     const mainDocument = f.wide.containerEl.ownerDocument;
-    const popoutWindow = { ...f.window, screen: { availWidth: 1800, width: 1920 } };
+    const popoutWindow = { ...f.window, screen: { availWidth: 3440, width: 3440 } };
     const popoutDocument = { ...mainDocument, defaultView: popoutWindow };
     f.wide.containerEl.ownerDocument = popoutDocument;
     f.wide.editor.ownerDocument = popoutDocument;
     f.focus(f.wide);
     const manager = await f.init();
+    f.resize(f.wide, 1720); // Half of the ultrawide display.
+    f.resize(f.narrow, 1720); // The same pane width on the other display.
     manager.refreshPaneWidths();
-    assert.equal(f.ui.value, 95); // 1000 / 1800 is narrow; 1000 / 1300 is wide
+    assert.equal(f.wide.width, f.narrow.width);
+    assert.equal(f.ui.value, 70);
+    f.settings.settings.responsiveThresholdUnit = '%';
+    manager.refreshPaneWidths();
+    assert.notEqual(f.wide.width, f.narrow.width);
+    assert.equal(f.ui.value, 95);
 });
 
-test('the threshold is hidden until responsive width is enabled and retains its value', async () => {
+test('pixel breakpoint stays stable through small layout changes and reclassifies outside the buffer', async () => {
+    const f = fixture({ enableResponsiveWidth: true, defaultWidth: 70, responsiveThresholdPx: 900 });
+    f.focus(f.wide);
+    const manager = await f.init();
+    manager.refreshPaneWidths();
+    f.resize(f.wide, 895);
+    assert.equal(f.ui.value, 70);
+    f.resize(f.wide, 890);
+    assert.equal(f.ui.value, 95);
+    f.resize(f.wide, 905);
+    assert.equal(f.ui.value, 95);
+    f.resize(f.wide, 910);
+    assert.equal(f.ui.value, 70);
+});
+
+test('breakpoint controls are hidden when off and each unit retains its own setting', async () => {
     const f = fixture({ language: 'en' });
     const rows = await f.renderSettings();
-    const threshold = () => rows.find(row => row.name === 'Narrow pane threshold (%)');
+    const threshold = () => rows.find(row => row.name === 'Narrow pane threshold');
     const toggle = () => rows.find(row => row.name === 'Responsive note width').toggle;
+    const changeThreshold = value => {
+        const field = threshold().text;
+        field.inputEl.valueAsNumber = value;
+        field.inputEl.change();
+    };
     assert.equal(toggle().value, false);
     assert.equal(threshold(), undefined);
     await toggle().change(true);
-    assert.equal(f.settings.settings.enableResponsiveWidth, true);
-    const field = threshold().text;
-    assert.equal(field.value, '60');
-    field.inputEl.valueAsNumber = 47;
-    field.inputEl.change();
-    assert.equal(f.settings.settings.responsiveThresholdPercent, 47);
+    assert.equal(threshold().dropdown.value, 'px');
+    assert.equal(threshold().text.value, '900');
+    changeThreshold(840);
+    await threshold().dropdown.change('%');
+    assert.equal(threshold().text.value, '60');
+    changeThreshold(47);
+    await threshold().dropdown.change('px');
+    assert.equal(threshold().text.value, '840');
+    await threshold().dropdown.change('%');
     await toggle().change(false);
     assert.equal(threshold(), undefined);
     await toggle().change(true);
+    assert.equal(threshold().dropdown.value, '%');
     assert.equal(threshold().text.value, '47');
 });
 
@@ -305,9 +339,9 @@ test('bulk width edits update the wide default without overwriting the narrow va
 });
 
 test('responsive settings show Chinese labels and substitute the threshold range', async () => {
-    const f = fixture({ language: 'zh-cn', enableResponsiveWidth: true });
+    const f = fixture({ language: 'zh-cn', enableResponsiveWidth: true, responsiveThresholdUnit: '%' });
     const rows = await f.renderSettings();
-    const threshold = rows.find(row => row.name === '宽窄分界（%）');
+    const threshold = rows.find(row => row.name === '宽窄分界');
     assert.match(threshold.desc, /1–100%/);
     assert.ok(rows.find(row => row.name === '响应式笔记宽度'));
     assert.ok(rows.find(row => row.name === '窄窗格宽度'));
