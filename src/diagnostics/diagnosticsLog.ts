@@ -52,7 +52,7 @@ export interface LogEntry
 }
 
 /** Why the last width apply stopped early, or null when it completed. */
-export type ApplyAbortReason = "no-view" | "no-editor-element" | "no-char-width" | null;
+export type ApplyAbortReason = "no-view" | "no-editor-element" | "zero-width-editor" | "no-char-width" | null;
 
 /** Result of the most recent width apply attempt. */
 export interface ApplyResult

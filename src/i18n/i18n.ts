@@ -112,6 +112,15 @@ const en: Translations = {
 	"settings.default_width.name": "Default width",
 	"settings.default_width.desc": "Set the default width ({{unit}}) for notes without a per-note width. Range: {{min}}\u2013{{max}}",
 
+	// Settings — Responsive width
+	"settings.responsive_width.name": "Responsive note width",
+	"settings.responsive_width.desc": "Use a separate default width in narrow panes. Per-note widths still take precedence.",
+	"settings.responsive_breakpoint.name": "Narrow pane threshold (%)",
+	"settings.responsive_breakpoint.desc": "Applies when responsive width is enabled. Use the narrow default below this share of the current display’s available width ({{min}}–{{max}}%).",
+	"settings.narrow_width.name": "Narrow pane width",
+	"settings.narrow_width.desc": "Default width for narrow panes. Range: {{min}}–{{max}} {{unit}}.",
+	"settings.wide_width.name": "Wide pane width",
+
 	// Settings — Range
 	"settings.unit_range.name": "{{unit}} range",
 	"settings.unit_range.desc": "Min and max for {{unit}} unit (absolute bounds: {{min}}\u2013{{max}}).",
@@ -219,6 +228,15 @@ const de: Translations = {
 	"settings.default_width_unit.desc": "Einheit f\u00FCr die Standardbreite w\u00E4hlen (%, px oder ch).",
 	"settings.default_width.name": "Standardbreite",
 	"settings.default_width.desc": "Standardbreite ({{unit}}) f\u00FCr Notizen ohne individuelle Breite festlegen. Bereich: {{min}}\u2013{{max}}",
+
+	// Settings — Responsive width
+	"settings.responsive_width.name": "Responsive Notizbreite",
+	"settings.responsive_width.desc": "Eine eigene Standardbreite für schmale Ansichten verwenden. Individuelle Notizbreiten haben Vorrang.",
+	"settings.responsive_breakpoint.name": "Grenze für schmale Ansichten (%)",
+	"settings.responsive_breakpoint.desc": "Gilt bei aktivierter responsiver Notizbreite. Unterhalb dieses Anteils an der verfügbaren Bildschirmbreite gilt die schmale Standardbreite ({{min}}–{{max}} %).",
+	"settings.narrow_width.name": "Breite für schmale Ansichten",
+	"settings.narrow_width.desc": "Standardbreite für schmale Ansichten. Bereich: {{min}}–{{max}} {{unit}}.",
+	"settings.wide_width.name": "Breite für breite Ansichten",
 
 	// Settings — Range
 	"settings.unit_range.name": "{{unit}}-Bereich",
@@ -328,6 +346,15 @@ const ru: Translations = {
 	"settings.default_width.name": "Ширина по умолчанию",
 	"settings.default_width.desc": "Установите ширину по умолчанию ({{unit}}) для заметок без индивидуальной ширины. Диапазон: {{min}}\u2013{{max}}",
 
+	// Settings — Responsive width
+	"settings.responsive_width.name": "Адаптивная ширина заметки",
+	"settings.responsive_width.desc": "Использовать отдельную ширину по умолчанию для узких панелей. Настройки отдельных заметок имеют приоритет.",
+	"settings.responsive_breakpoint.name": "Порог ширины панели (%)",
+	"settings.responsive_breakpoint.desc": "Когда адаптивная ширина включена, узкая ширина используется ниже этой доли доступной ширины текущего экрана ({{min}}–{{max}} %).",
+	"settings.narrow_width.name": "Ширина для узких панелей",
+	"settings.narrow_width.desc": "Ширина по умолчанию для узких панелей. Диапазон: {{min}}–{{max}} {{unit}}.",
+	"settings.wide_width.name": "Ширина для широких панелей",
+
 	// Settings — Range
 	"settings.unit_range.name": "Диапазон {{unit}}",
 	"settings.unit_range.desc": "Минимум и максимум для единицы {{unit}} (абсолютные границы: {{min}}\u2013{{max}}).",
@@ -436,6 +463,15 @@ const zhCn: Translations = {
 	"settings.default_width_unit.desc": "选择默认宽度的单位（%、px 或 ch）。",
 	"settings.default_width.name": "默认宽度",
 	"settings.default_width.desc": "为未单独设置宽度的笔记指定默认宽度（{{unit}}）。范围：{{min}}–{{max}}。",
+
+	// Settings — Responsive width
+	"settings.responsive_width.name": "响应式笔记宽度",
+	"settings.responsive_width.desc": "为窄窗格使用单独的默认宽度。笔记单独设置的宽度仍优先。",
+	"settings.responsive_breakpoint.name": "宽窄分界（%）",
+	"settings.responsive_breakpoint.desc": "窗格宽度占当前显示器可用宽度的比例低于此值时，使用窄窗格默认宽度。范围：{{min}}–{{max}}%。",
+	"settings.narrow_width.name": "窄窗格宽度",
+	"settings.narrow_width.desc": "窄窗格的默认宽度。范围：{{min}}–{{max}} {{unit}}。",
+	"settings.wide_width.name": "宽窗格宽度",
 
 	// Settings — Range
 	"settings.unit_range.name": "{{unit}} 范围",

@@ -4,6 +4,7 @@ import ProgressBarModal from "src/modals/progressBarModal";
 import { t } from "src/i18n/i18n";
 import { WidthValue, WidthSource, parseWidthValue, widthValueToCss, formatWidthForYaml } from "src/utility/config";
 import { getActiveEditorDiv, getActiveMarkdownView, getEditorDivForView, pixelsDiffer, validateWidthValue } from "src/utility/utilities";
+import { getDisplayWidth, isNarrowPane } from "src/utility/responsiveWidth";
 import { ApplyAbortReason } from "src/diagnostics/diagnosticsLog";
 
 /** Editor view elements the plugin writes `--file-line-width` onto, per leaf. */
@@ -38,6 +39,9 @@ export default class NoteWidthManager
 	private taggedLeaves: Set<HTMLElement> = new Set();
 	/** Pending rAF handle for the debounced consistency check (0 = none). */
 	private consistencyRaf: number = 0;
+	private paneObservers = new Map<WorkspaceLeaf, { element: HTMLElement; observer: ResizeObserver }>();
+	private destroyed = false;
+	private paneRefreshRaf: number | undefined;
 
 	/**
 	 * Constructs a new NoteWidthManager instance.
@@ -69,16 +73,16 @@ export default class NoteWidthManager
 
 	/**
 	 * Synchronously resolves the correct WidthValue for a given file
-	 * by reading from Obsidian's metadataCache (YAML frontmatter only).
+	 * from per-note storage, falling back to the default for the current pane.
 	 *
 	 * @param file - The file to resolve width for.
+	 * @param pane - The note pane, if known.
 	 * @returns The WidthValue for the file.
 	 */
-	public resolveWidthForFile(file: TFile): WidthValue
+	public resolveWidthForFile(file: TFile, pane?: HTMLElement): WidthValue
 	{
-		const defaultWidth = this.plugin.settingsManager.getDefaultWidth();
 		const defaultUnit = this.plugin.settingsManager.getDefaultWidthUnit();
-		const defaultWv: WidthValue = { value: defaultWidth, unit: defaultUnit };
+		const defaultWv = this.getDefaultWidthForPane(pane);
 
 		if (!this.plugin.settingsManager.getEnablePerNoteWidth())
 		{
@@ -130,6 +134,91 @@ export default class NoteWidthManager
 		return defaultWv;
 	}
 
+	/** Selects a default without changing the interpretation of existing note metadata. */
+	public getDefaultWidthForPane(pane?: HTMLElement): WidthValue
+	{
+		const settings = this.plugin.settingsManager;
+		if (this.isNarrow(pane))
+		{
+			const { narrowWidth: value, narrowWidthUnit: unit } = settings.settings;
+			return validateWidthValue({ value, unit }, settings.getUnitConfig(unit));
+		}
+		return { value: settings.getDefaultWidth(), unit: settings.getDefaultWidthUnit() };
+	}
+
+	private isNarrow(pane?: HTMLElement): boolean
+	{
+		const { enableResponsiveWidth, responsiveThresholdPercent } = this.plugin.settingsManager.settings;
+		return enableResponsiveWidth && !!pane && isNarrowPane(pane.clientWidth, getDisplayWidth(pane), responsiveThresholdPercent);
+	}
+
+	/** Coalesce workspace resize events so all panes refresh at most once per frame. */
+	public schedulePaneRefresh(): void
+	{
+		if (this.destroyed || this.paneRefreshRaf !== undefined) return;
+		this.paneRefreshRaf = window.requestAnimationFrame(() =>
+		{
+			this.paneRefreshRaf = undefined;
+			this.refreshPaneWidths();
+		});
+	}
+
+	/**
+	 * Reconciles observations with the current layout, then applies all visible
+	 * panes. Observing the outer pane avoids a feedback loop from styling its text.
+	 */
+	public refreshPaneWidths(): void
+	{
+		if (this.destroyed) return;
+		if (!this.plugin.settingsManager.settings.enableResponsiveWidth)
+		{
+			const hadObservers = this.paneObservers.size > 0;
+			for (const { observer } of this.paneObservers.values()) observer.disconnect();
+			this.paneObservers.clear();
+			if (!hadObservers)
+			{
+				this.applyWidthForLeaf();
+				return;
+			}
+		}
+
+		const leaves = this.app.workspace.getLeavesOfType("markdown");
+		const openLeaves = new Set(leaves);
+		for (const [leaf, record] of this.paneObservers)
+		{
+			if (!openLeaves.has(leaf) || !(leaf.view instanceof MarkdownView) || record.element !== leaf.view.containerEl)
+			{
+				record.observer.disconnect();
+				this.paneObservers.delete(leaf);
+			}
+		}
+
+		for (const leaf of leaves)
+		{
+			if (!(leaf.view instanceof MarkdownView)) continue;
+			const element = leaf.view.containerEl;
+			if (this.plugin.settingsManager.settings.enableResponsiveWidth && !this.paneObservers.has(leaf))
+			{
+				let width = element.clientWidth;
+				let displayWidth = getDisplayWidth(element);
+				const PaneResizeObserver = element.ownerDocument.defaultView?.ResizeObserver ?? ResizeObserver;
+				const observer = new PaneResizeObserver(() =>
+				{
+					if (this.paneObservers.get(leaf)?.observer !== observer) return;
+					const nextWidth = element.clientWidth;
+					const nextDisplayWidth = getDisplayWidth(element);
+					if (nextWidth === width && nextDisplayWidth === displayWidth) return;
+					width = nextWidth;
+					displayWidth = nextDisplayWidth;
+					if (width > 0) this.applyWidthForLeaf(leaf);
+				});
+				this.paneObservers.set(leaf, { element, observer });
+				observer.observe(element);
+			}
+			if (element.clientWidth > 0) this.applyWidthForLeaf(leaf);
+		}
+	}
+
 	/**
 	 * Reports which store supplied the effective width for a file, mirroring the
 	 * precedence in {@link resolveWidthForFile}. Used only by the diagnostics report.
@@ -172,6 +261,7 @@ export default class NoteWidthManager
 	 */
 	public applyWidthForLeaf(leaf?: WorkspaceLeaf): void
 	{
+		if (this.destroyed) return;
 		const view = (leaf?.view instanceof MarkdownView)
 			? leaf.view
 			: getActiveMarkdownView(this.app);
@@ -182,12 +272,18 @@ export default class NoteWidthManager
 			return;
 		}
 
-		const wv = this.resolveWidthForFile(view.file);
+		const wv = this.resolveWidthForFile(view.file, view.containerEl);
 		const editorMode = view.getMode();
 		const editorDiv = getEditorDivForView(view, editorMode);
 		if (!editorDiv)
 		{
 			this.recordApply(false, "no-editor-element");
+			return;
+		}
+
+		if (this.plugin.settingsManager.settings.enableResponsiveWidth && editorDiv.clientWidth === 0)
+		{
+			this.recordApply(false, "zero-width-editor");
 			return;
 		}
 
@@ -200,11 +296,12 @@ export default class NoteWidthManager
 
 		this.applyWidthToLeaf(view, cssValue, this.computeCodeBlockCss(editorDiv));
 		this.recordApply(true, null);
+		if (view !== getActiveMarkdownView(this.app)) return;
 		this.scheduleConsistencyCheck(view);
 
 		// Update slider UI to reflect the note's width and unit
-		this.plugin.uiManager.setSliderAndTextField(wv.value);
 		this.plugin.uiManager.updateSliderRange(wv.unit);
+		this.plugin.uiManager.setSliderAndTextField(wv.value);
 		this.plugin.uiManager.setUnitSelector(wv.unit);
 		this.plugin.uiManager.updatePillsActiveState(wv);
 	}
@@ -286,6 +383,14 @@ export default class NoteWidthManager
 	 */
 	public destroy(): void
 	{
+		this.destroyed = true;
+		if (this.paneRefreshRaf !== undefined)
+		{
+			window.cancelAnimationFrame(this.paneRefreshRaf);
+			this.paneRefreshRaf = undefined;
+		}
+		for (const { observer } of this.paneObservers.values()) observer.disconnect();
+		this.paneObservers.clear();
 		if (this.consistencyRaf)
 		{
 			window.cancelAnimationFrame(this.consistencyRaf);
@@ -513,7 +618,9 @@ export default class NoteWidthManager
 			...this.plugin.settingsManager.settings,
 			defaultWidth: validated.value,
 			defaultWidthUnit: validated.unit,
+			// Bulk edits must not erase the separate narrow-pane default.
 		});
+		if (this.plugin.settingsManager.settings.enableResponsiveWidth) this.refreshPaneWidths();
 	}
 
 	/**
@@ -522,11 +629,13 @@ export default class NoteWidthManager
 	 */
 	public async changeDefaultNoteWidth(wv: WidthValue): Promise<void>
 	{
-		await this.plugin.settingsManager.saveSettings({
-			...this.plugin.settingsManager.settings,
-			defaultWidth: wv.value,
-			defaultWidthUnit: wv.unit,
-		});
+		const settings = this.plugin.settingsManager;
+		const pane = getActiveMarkdownView(this.app)?.containerEl;
+		const update = this.isNarrow(pane)
+			? { narrowWidth: wv.value, narrowWidthUnit: wv.unit }
+			: { defaultWidth: wv.value, defaultWidthUnit: wv.unit };
+		await settings.saveSettings({ ...settings.settings, ...update });
+		if (settings.settings.enableResponsiveWidth) this.refreshPaneWidths();
 	}
 
 	/**

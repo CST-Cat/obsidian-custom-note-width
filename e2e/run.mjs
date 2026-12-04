@@ -16,12 +16,13 @@ import { chromium } from 'playwright';
 import { spawn, execSync } from 'child_process';
 import { cpSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
+import { fileURLToPath } from 'url';
 
 // -----------------------------------------------------------------------------
 // Paths & constants
 
 const OBSIDIAN_EXE = 'C:\\Program Files\\Obsidian\\Obsidian.exe';
-const REPO_ROOT = 'D:\\Documents\\Software-Projekte\\obsidian-custom-note-width';
+const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
 const MASTER_VAULT = join(REPO_ROOT, 'test-vault-master');
 const REPO_PLUGIN_FILES = ['main.js', 'manifest.json', 'styles.css'];
 const E2E_DIR = join(REPO_ROOT, 'e2e');
@@ -1572,24 +1573,32 @@ await test('PP02 - Change-default command sets default width', async () => {
 }, win);
 
 // --- QQ. UIManager helpers --------------------------------------------
-await test('QQ01 - getCurrentUnit falls back to default when selector missing', async () => {
-    // Non-destructive: temporarily hide the selector, set default, read, restore.
+await test('QQ01 - without a selector, use the applied unit before the default', async () => {
     const result = await win.evaluate(() => {
         const cnw = window.app.plugins.plugins['custom-note-width'];
-        const origUnit = cnw.settingsManager.settings.defaultWidthUnit;
-        const sel = document.querySelector('#custom-note-width-unit-selector');
-        const parent = sel?.parentElement;
+        const settings = cnw.settingsManager.settings;
+        const ui = cnw.uiManager;
+        const originalDefault = settings.defaultWidthUnit;
+        const originalApplied = ui.appliedUnit;
+        const selector = document.querySelector('#custom-note-width-unit-selector');
+        const parent = selector?.parentNode;
+        const nextSibling = selector?.nextSibling;
         try {
-            cnw.settingsManager.settings.defaultWidthUnit = 'px';
-            if (sel) sel.remove();
-            const u = cnw.uiManager.getCurrentUnit();
-            return { u, restored: false };
+            settings.defaultWidthUnit = 'px';
+            selector?.remove();
+            ui.setUnitSelector('ch');
+            const applied = ui.getCurrentUnit();
+            ui.appliedUnit = undefined;
+            const fallback = ui.getCurrentUnit();
+            return { applied, fallback };
         } finally {
-            cnw.settingsManager.settings.defaultWidthUnit = origUnit;
-            if (sel && parent) parent.appendChild(sel);
+            settings.defaultWidthUnit = originalDefault;
+            ui.appliedUnit = originalApplied;
+            if (selector && parent) parent.insertBefore(selector, nextSibling);
         }
     });
-    assertEquals(result.u, 'px', 'should fall back to defaultWidthUnit when selector is missing');
+    assertEquals(result.applied, 'ch', 'should use the applied unit when the selector is missing');
+    assertEquals(result.fallback, 'px', 'should use the default before any unit has been applied');
 }, win);
 
 await test('QQ02 - setSliderAndTextField updates both slider + text', async () => {
