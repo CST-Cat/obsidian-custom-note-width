@@ -1,0 +1,69 @@
+name: Obsidian E2E verification (Windows)
+on:
+  push:
+    branches: [responsive-review-test]
+    paths: [e2e/run.mjs]
+permissions:
+  contents: read
+jobs:
+  upstream-e2e:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: source
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Build plugin and install the upstream harness dependencies
+        shell: pwsh
+        run: |
+          Set-Location source
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm ci --prefix e2e
+          exit $LASTEXITCODE
+      - name: Install verified official Obsidian 1.13.7
+        shell: pwsh
+        run: |
+          $installer = Join-Path $env:RUNNER_TEMP 'Obsidian-1.13.7.exe'
+          curl.exe --fail --location --retry 2 'https://github.com/obsidianmd/obsidian-releases/releases/download/v1.13.7/Obsidian-1.13.7.exe' --output $installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $hash = (Get-FileHash $installer -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne 'f233dc24896b3f2d5f9e4b01111181a561d0760b2105f0a474024c5f3143a9bc') { throw 'Unexpected Obsidian installer checksum' }
+          $p = Start-Process -FilePath $installer -ArgumentList '/S' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "Obsidian installer exit code: $($p.ExitCode)" }
+          $candidates = @(
+            "$env:ProgramFiles\Obsidian\Obsidian.exe",
+            "$env:LOCALAPPDATA\Programs\Obsidian\Obsidian.exe",
+            "$env:LOCALAPPDATA\Obsidian\Obsidian.exe"
+          )
+          $exe = $candidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+          if (-not $exe) { throw 'Unable to find installed Obsidian executable' }
+          "CNW_OBSIDIAN=$exe" >> $env:GITHUB_ENV
+      - name: Run all original E2E cases (only paths adapted)
+        shell: pwsh
+        run: |
+          Set-Location source
+          $harness = Get-Content e2e/run.mjs -Raw
+          if (-not $harness.Contains('fileURLToPath')) {
+            $harness = "import { fileURLToPath } from 'node:url';`n" + $harness
+          }
+          $harness = $harness -replace '(?m)^const OBSIDIAN_EXE = [^\r\n]+;', 'const OBSIDIAN_EXE = process.env.CNW_OBSIDIAN;'
+          $harness = $harness -replace '(?m)^const REPO_ROOT = [^\r\n]+;', "const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));"
+          Set-Content -Encoding utf8 e2e/run-ci.mjs $harness
+          node e2e/run-ci.mjs 2>&1 | Tee-Object -FilePath e2e/run.log
+          exit $LASTEXITCODE
+      - name: Preserve the test report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: obsidian-e2e-version-check
+          path: |
+            source/e2e/run.log
+            source/e2e/report/
+          if-no-files-found: ignore
