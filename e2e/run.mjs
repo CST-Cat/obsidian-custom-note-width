@@ -23,6 +23,7 @@ import { fileURLToPath } from 'url';
 
 const OBSIDIAN_EXE = 'C:\\Program Files\\Obsidian\\Obsidian.exe';
 const REPO_ROOT = fileURLToPath(new URL('..', import.meta.url));
+const EXPECTED_PLUGIN_VERSION = JSON.parse(readFileSync(join(REPO_ROOT, 'manifest.json'), 'utf8')).version;
 const MASTER_VAULT = join(REPO_ROOT, 'test-vault-master');
 const REPO_PLUGIN_FILES = ['main.js', 'manifest.json', 'styles.css'];
 const E2E_DIR = join(REPO_ROOT, 'e2e');
@@ -408,13 +409,13 @@ async function readNoteFrontmatter(name) {
 // TESTS
 
 // --- A. Core loading & width application ---------------------------------
-await test('A01 - plugin loaded with 3.1.0 and correct manifest', async () => {
+await test('A01 - loaded plugin matches the repository manifest', async () => {
     const info = await win.evaluate(() => {
         const cnw = (window).app.plugins.plugins['custom-note-width'];
         return { id: cnw?.manifest?.id, version: cnw?.manifest?.version, isDesktopOnly: cnw?.manifest?.isDesktopOnly };
     });
     assertEquals(info.id, 'custom-note-width', 'id mismatch');
-    assertEquals(info.version, '3.1.0', 'version mismatch');
+    assertEquals(info.version, EXPECTED_PLUGIN_VERSION, 'version mismatch');
     assertEquals(info.isDesktopOnly, true, 'isDesktopOnly mismatch');
 }, win);
 
@@ -1373,14 +1374,14 @@ await test('GG01 - sliderWidth setting persists across settings-tab render', asy
 }, win);
 
 // --- HH. Version footer / manifest -------------------------------------
-await test('HH01 - version footer contains v3.1.0 in settings-tab', async () => {
+await test('HH01 - settings-tab footer matches the repository manifest version', async () => {
     await renderSettingsTab();
     await sleep(300);
     const found = await win.evaluate(() => {
         const c = window.app.plugins.plugins['custom-note-width'].settingsTab?.containerEl;
         return c?.querySelector('.cnw-version-info')?.textContent;
     });
-    assert(found && found.includes('3.1.0'), `version footer should contain 3.1.0, got: ${JSON.stringify(found)}`);
+    assert(found && found.includes(`v${EXPECTED_PLUGIN_VERSION}`), `version footer should contain v${EXPECTED_PLUGIN_VERSION}, got: ${JSON.stringify(found)}`);
 }, win);
 
 // --- II. Layout event handling ----------------------------------------
@@ -2144,7 +2145,7 @@ await test('REG11 - [3.1.0] diagnostics report has all fields and leaks no paths
     // Structure / completeness
     assertEquals(report.schema?.reportVersion, 3, 'reportVersion should be 3');
     assert(!('summary' in report), 'report must NOT carry a derived summary block (raw fields only)');
-    assertEquals(report.environment?.pluginVersion, '3.1.0', 'report should carry plugin version 3.1.0');
+    assertEquals(report.environment?.pluginVersion, EXPECTED_PLUGIN_VERSION, 'report should carry the manifest version');
     assert(typeof report.environment?.obsidianVersion === 'string' && report.environment.obsidianVersion.length > 0, 'obsidianVersion should be a non-empty string');
     assert('localOverridesCount' in report.pluginSettings, 'pluginSettings should carry localOverridesCount');
     assert(!('localOverrides' in report.pluginSettings), 'pluginSettings must NOT carry the localOverrides map (keys are paths)');
