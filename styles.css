@@ -4,7 +4,7 @@
    report compares it to the plugin version and flags a mismatch as stale. */
 :root {
 	--cnw-styles-loaded: 1;
-	--cnw-styles-version: "3.1.0";
+	--cnw-styles-version: "3.2.0";
 }
 
 /* Prevent CSS transitions on width-related elements during tab switch.
